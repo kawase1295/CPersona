@@ -5020,7 +5020,7 @@ def _http_session_manager():
     )
 
 
-async def _run_http_server():
+async def _run_http_server(*, http_wrapper=None):
     """Run CPersona as a Streamable HTTP MCP server with Bearer token auth."""
     import contextlib
     from collections.abc import AsyncIterator
@@ -5058,6 +5058,8 @@ async def _run_http_server():
             yield
 
     app = _build_http_app(auth_token, mcp_endpoint, lifespan, acl_config=acl_config)
+    if http_wrapper is not None:
+        app = http_wrapper(app)
 
     # The bind address is chosen here, but it is NOT what makes the port safe
     # (bug-198): tunnels, reverse proxies and published container ports all
@@ -5830,7 +5832,7 @@ def _log_vector_fallback_trade() -> None:
         )
 
 
-async def main():
+async def main(*, http_wrapper=None, embedding_client=None):
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s [%(name)s] %(levelname)s: %(message)s",
@@ -5904,7 +5906,7 @@ async def main():
 
     # Built by the same constructor the checkup CLI uses, so the two run the check
     # registry against the same backend configuration.
-    client = vector.build_embedding_client()
+    client = embedding_client if embedding_client is not None else vector.build_embedding_client()
     if client is not None:
         if in_clear := embedding_service.unencrypted():  # said before anything is sent
             logger.warning("%s; use https outside a trusted network", in_clear)
@@ -6028,7 +6030,10 @@ async def main():
         known_stores.remember(config.DB_PATH, service.store_settings() if noted else None)
 
         if transport == "streamable-http":
-            await _run_http_server()
+            if http_wrapper is None:
+                await _run_http_server()
+            else:
+                await _run_http_server(http_wrapper=http_wrapper)
         elif transport == "local-service":
             await _run_local_service()
         else:

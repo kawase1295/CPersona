@@ -157,6 +157,6 @@ in the issue queue; starring the repository, filing a clear issue or fixing a se
 
 MIT — see [LICENSE](https://github.com/Cloto-dev/cpersona/blob/master/LICENSE).
 
-## Cloudflare fork
+## Cloudflare deployment
 
-This fork includes a [hosted MCP memory server for mochi](cloudflare/README.md#hosted-memory-mcp-for-mochi) on Cloudflare Workers and D1. See [other runtimes](cloudflare/README.md#other-runtimes) for the Python bridge, embeddings and migration support.
+[Deploy the Python MCP server on Cloudflare](cloudflare/README.md) with Cloudflare Containers, private R2 checkpoints, Workers AI embeddings and the upstream dashboard.

@@ -1,0 +1,12 @@
+version = 1
+context_revision = "cloudflare-1"
+
+[instructions]
+summary = "Use a stable agent_id. Keep related records in the same project and channel. Use reconstruct for recall and get_contents to verify original records."
+
+[registry]
+enforce = "off"
+
+[[doctrine]]
+name = "files"
+body = "Use absolute paths under /data/files for import_memories and export_memories. A bearer-authenticated owner can transfer files using /files/<name>.json."

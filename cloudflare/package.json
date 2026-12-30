@@ -1,16 +1,15 @@
 {
-  "name": "cpersona-cloudflare-tests",
+  "name": "cpersona-cloudflare",
   "private": true,
+  "type": "module",
   "scripts": {
     "test": "node --test *.test.mjs",
-    "build": "esbuild memory.mjs --bundle --format=esm --platform=browser --target=es2022 --minify --outfile=.wrangler/memory.mjs"
-  },
-  "devDependencies": {
-    "esbuild": "0.28.2",
-    "miniflare": "5.20261217.1"
+    "build": "wrangler deploy --dry-run -c wrangler.example.toml"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.3",
-    "zod": "4.6.7"
+    "@cloudflare/containers": "0.3.7"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
   }
 }

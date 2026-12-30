@@ -1,23 +1,36 @@
-name = "cpersona-dev"
+name = "cpersona-native"
 main = "worker.mjs"
-compatibility_date = "2026-01-01"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
 [vars]
-MODE = "native"
-USER_ID = "owner-dev"
-PROJECT_ID = "project-dev"
-AGENT_ID = "mochi"
-CHANNEL = "main"
+PUBLIC_URL = "https://cpersona-native.example.workers.dev"
+TOOL_SURFACE = "full"
 RECALL_MODE = "rrf"
-EPISODE_PENALTY = "false"
-EMBEDDING = "workers-ai"
-[triggers]
-crons = ["*/5 * * * *"]
-[[d1_databases]]
-binding = "DB"
-database_name = "cpersona-dev"
-database_id = "<development database UUID>"
+RECALL_LOG = "false"
+MAX_CONTENT_LENGTH = "110000"
+
+[[containers]]
+class_name = "Persona"
+image = "registry.cloudflare.com/00000000000000000000000000000000/cpersona-native:v5"
+instance_type = "standard-1"
+max_instances = 1
+
+[[durable_objects.bindings]]
+name = "PERSONA"
+class_name = "Persona"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Persona"]
+
+[[r2_buckets]]
+binding = "STATE"
+bucket_name = "cpersona-native"
+
 [ai]
 binding = "AI"
-[[vectorize]]
-binding = "VECTORS"
-index_name = "cpersona-dev"
