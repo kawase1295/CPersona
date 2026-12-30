@@ -2,9 +2,15 @@
   "name": "cpersona-cloudflare-tests",
   "private": true,
   "scripts": {
-    "test": "node --test worker.test.mjs"
+    "test": "node --test *.test.mjs",
+    "build": "esbuild memory.mjs --bundle --format=esm --platform=browser --target=es2022 --minify --outfile=.wrangler/memory.mjs"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "miniflare": "5.20261217.1"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
   }
 }

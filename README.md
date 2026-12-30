@@ -159,4 +159,4 @@ MIT — see [LICENSE](https://github.com/Cloto-dev/cpersona/blob/master/LICENSE)
 
 ## Cloudflare fork
 
-See [Cloudflare setup and compatibility](cloudflare/README.md) for the optional D1 backend, Worker and SQLite migration.
+This fork includes a [hosted MCP memory server for mochi](cloudflare/README.md#hosted-memory-mcp-for-mochi) on Cloudflare Workers and D1. See [other runtimes](cloudflare/README.md#other-runtimes) for the Python bridge, embeddings and migration support.

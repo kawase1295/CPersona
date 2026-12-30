@@ -1,6 +1,6 @@
 import { fuse } from './rank.mjs'
 
-const fold = (s) => s.normalize('NFKC').toLowerCase()
+export const fold = (s) => s.normalize('NFKC').toLowerCase()
 export const secret = (s) =>
   /private key-----|(?:password|token|secret|api[ _-]?key|cookie|パスワード|暗証番号|秘密鍵)["']?\s*[:=は]\s*\S|bearer\s+\S|(?:gh[pousr]_|github_pat_|sk-|cfat_|tskey-)\S{16,}|[\w.+-]@[\w.-]+\.\w+|0\d{1,4}-\d{1,4}-\d{4}|https?:\/\/[^\s/:]+:[^\s/]+@/iu.test(
     fold(s),
@@ -9,19 +9,21 @@ const valid = (s, n) => typeof s === 'string' && s.length <= n && !secret(s)
 const reply = (data, status = 200) =>
   Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } })
 const fail = (status) => reply({ ok: false }, status)
-function context(env) {
+export function context(env, memory = false) {
   const { USER_ID, PROJECT_ID, AGENT_ID, CHANNEL, MODE, DB } = env
   if (
     ![USER_ID, PROJECT_ID, AGENT_ID, CHANNEL].every((x) => typeof x === 'string' && x.trim()) ||
-    !['mochi', 'native'].includes(MODE)
+    !(memory ? MODE === 'memory' : ['mochi', 'native'].includes(MODE))
   )
     throw Error('Missing binding')
   const mochi = MODE === 'mochi'
   const workspace = JSON.stringify(['mochi-v1', USER_ID, PROJECT_ID])
   const scope = JSON.stringify([MODE, USER_ID, PROJECT_ID, AGENT_ID, CHANNEL])
-  const docs = mochi
-    ? "SELECT id,revision,updatedAt updated,'mem' kind,title||char(10)||body content,source FROM astra_knowledge WHERE workspace=? AND kind='memory'"
-    : 'SELECT CAST(id AS TEXT) id,revision,updated,created,kind,content,source FROM cp_records WHERE scope=?'
+  const docs = memory
+    ? "SELECT CAST(id AS TEXT) id, revision, updated, created, kind, json_extract(content,'$.title')||char(10)||json_extract(content,'$.body') content,source FROM cp_records WHERE scope=? AND kind='mem'"
+    : mochi
+      ? "SELECT id,revision,updatedAt updated,'mem' kind,title||char(10)||body content,source FROM astra_knowledge WHERE workspace=? AND kind='memory'"
+      : 'SELECT CAST(id AS TEXT) id,revision,updated,created,kind,content,source FROM cp_records WHERE scope=?'
   const stmt = (sql, ...params) => DB.prepare(sql).bind(...params)
   const read = (sql, ...params) =>
     stmt('WITH d AS (' + docs + ') ' + sql, mochi ? workspace : scope, ...params)
@@ -109,7 +111,7 @@ export async function sync(env) {
   if (failed) throw Error('Index retry required')
 }
 
-async function recall(env, c, p) {
+export async function recall(env, c, p) {
   const { read, join, scope, mochi } = c
   const { query, limit = 10, mode = env.RECALL_MODE ?? 'rrf', min_score = 0 } = p
   if (
@@ -145,7 +147,7 @@ async function recall(env, c, p) {
       .join(' OR ')
     const arms = []
     for (const kind of ['mem', 'ep']) {
-      if (mochi && kind === 'ep') continue
+      if ((mochi || env.MODE === 'memory') && kind === 'ep') continue
       const arm = match
         ? (
             await read(

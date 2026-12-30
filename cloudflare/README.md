@@ -1,14 +1,43 @@
 # CPersona on Cloudflare
 
-This fork starts at Cloto-dev/CPersona master 1d176eacc41fc2fd4e16f32b97d01ffbe7976696. Keep the root LICENSE (MIT, Copyright (c) 2025-2026 ClotoCore Project) with redistributions. This is an independent adaptation. A local upstream remote does not register a GitHub fork.
+This fork starts at Cloto-dev/CPersona master 1d176eacc41fc2fd4e16f32b97d01ffbe7976696. Keep the root LICENSE (MIT, Copyright (c) 2025-2026 ClotoCore Project) with redistributions. This is an independent adaptation.
 
-## Choose a runtime
+## Hosted memory MCP for mochi
+
+The `memory.mjs` entry point runs directly on Workers with a dedicated D1 database. One deployment serves a single owner, project, agent and channel. The Worker handles the MCP connection itself. No Python service or client-side database is required.
+
+From this directory, with a configured Wrangler CLI and a new database:
+
+```sh
+npm ci
+npm test
+npm run build
+cp wrangler.memory.example.toml wrangler.toml
+wrangler d1 create cpersona-memory
+# Set the returned database_id, choose the name and set the four scope values.
+wrangler d1 execute cpersona-memory --remote --file=schema.sql
+wrangler deploy
+wrangler secret put API_TOKEN
+```
+
+Use a separate random secret of at least 32 characters. Until it exists, the endpoint rejects use. The only route is `POST /mcp` over HTTPS (stateless MCP Streamable HTTP with JSON responses). A GET event stream is unsupported. Use `Authorization: Bearer <secret>` and `X-CPersona-Project` set to JavaScript `encodeURIComponent(PROJECT_ID)`. The latter checks for configuration mistakes. The token authorizes access. Browser requests with an Origin header are rejected. Keep the secret in the calling server's private token file. Disable request body logging.
+
+- `store({entry})` saves a stable ID or returns the existing receipt with `duplicate: true`. Compare the receipt to the intended entry.
+- `update_memory({entry,expected})` and `delete_memory({id,expected})` compare the current revision in D1. An edit advances it by one. Each write commits record and lexical index changes in one batch.
+- `get_contents({id})` returns the current entry or null. `list_memories({pinned,after})` returns up to 16 entries and a numeric cursor `next` or null. Both arguments are optional.
+- `reconstruct({query})` returns up to eight matches, strongest first, using CPersona ranking with FTS5 trigrams and substring matching for short terms. No embedding provider or scheduled index job is used.
+
+Entries contain `id`, `kind: "memory"`, `title`, `body`, `pinned`, `revision`, `updatedAt` (Unix milliseconds) and `source` (human or astra). Tool receipts are JSON text with a status and the requested entry or entries. Rejected writes, conflicts and unavailable storage produce MCP tool errors. Text and queries go to Cloudflare. The credential and contact pattern filter is a precaution and cannot guarantee redaction.
+
+This entry point implements mochi's memory operations. Use mochi's verified migration command to import its documents. The native SQL exporter below targets a different record format. The Python dashboard, episode archive, graph, vectors and administrative APIs are outside this deployment.
+
+## Other runtimes
 
 - Default or CPERSONA_STORAGE=sqlite uses the original entry point, aiosqlite, Python search and full local feature set. Use the existing embedding settings. SQLite with Workers AI can use a separate MODE=embed Worker, CPERSONA_EMBEDDING_MODE=http, CPERSONA_EMBEDDING_URL=https://worker.example/embed and CPERSONA_EMBEDDING_API_KEY set privately to that Worker's API_TOKEN. This endpoint handles only POST /embed with 1–32 texts. It does not provide calibration, model discovery or remote vector search. Use a fresh copy of the database when changing embedding spaces.
 - CPERSONA_STORAGE=d1 with the no-argument cpersona command runs a scoped stdio MCP server. Set CPERSONA_WORKER_URL to the HTTPS origin, CPERSONA_WORKER_TOKEN privately, and CPERSONA_USER_ID, CPERSONA_PROJECT_ID, CPERSONA_AGENT_ID and CPERSONA_CHANNEL to the four matching Worker values. Use MODE=native. The tools are store(content,msg,source), archive_episode(summary,source), recall(query,limit,mode,min_score), update(id,revision,content), delete(id,revision), associate(id,target,relation) and traverse(id). This is a reduced tool surface. Existing Python library functions, dashboard, CLI subcommands and maintenance operations remain SQLite-specific.
 - MODE=mochi exposes only POST /mochi/recall against the existing astra_knowledge table. It returns ranked identifiers, revisions, update times and match reasons. It never accepts writes to the source table. The host owns source CRUD and the final prompt. Only memories in the exact mochi-v1 user/project workspace participate. Skills and implicit cross-project access are excluded. Use a separate deployment from the native MCP store.
 
-## Bindings and isolation
+## Bindings and isolation for worker.mjs
 
 Use wrangler.example.toml as a template. Give each owner and scope a dedicated Worker and independent random API_TOKEN secret of at least 32 characters. Never share the token with browsers or include secrets in config files. Each request uses Bearer authentication. Native calls must match all four scope keys. There is no implicit global pool or user switching. Separate databases and indexes are recommended across trust boundaries. Text and queries are processed remotely. Pattern checks catch common credential and personal data formats but do not guarantee redaction. Do not send private data. Disable request body logging.
 
@@ -20,7 +49,7 @@ The Worker uses D1 prepared statements and batches. It cannot use aiosqlite conn
 
 Differences include strict scope-local message and source/content deduplication, summary-only episodes, revisioned CRUD, and no cross-bucket reads. The D1 subset omits Cascade, scan-window reach, confidence calibration, autocut, profile injection, lock operations, full entity graph, reconstruct, task queues, ACL and session plugins. Keep SQLite for those workflows. No automatic fallback writes occur on Worker failure.
 
-## Offline migration
+## Offline migration for native mode
 
 Stop writers and create a consistent SQLite backup including committed WAL data. Verify ownership. Work from an offline copy of schema v21. Run from this repo with Node 24.14+.
 
