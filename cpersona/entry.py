@@ -380,6 +380,16 @@ commands:
 def run() -> None:
     """Entry point for the ``cpersona`` console script and ``python -m cpersona``."""
     args = sys.argv[1:]
+    storage = os.environ.get("CPERSONA_STORAGE", "sqlite")
+    if storage == "d1":
+        if args or os.environ.get("CPERSONA_TRANSPORT", "stdio") != "stdio":
+            raise SystemExit("D1 supports only the no-argument stdio server")
+        from cpersona import cloudflare
+
+        cloudflare.run()
+        return
+    if storage != "sqlite":
+        raise SystemExit("Unknown CPERSONA_STORAGE")
     if args:
         word, *rest = args
         if word in SUBCOMMANDS:

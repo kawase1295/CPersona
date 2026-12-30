@@ -1,0 +1,47 @@
+# CPersona on Cloudflare
+
+This fork starts at Cloto-dev/CPersona master 1d176eacc41fc2fd4e16f32b97d01ffbe7976696. Keep the root LICENSE (MIT, Copyright (c) 2025-2026 ClotoCore Project) with redistributions. This is an independent adaptation. A local upstream remote does not register a GitHub fork.
+
+## Choose a runtime
+
+- Default or CPERSONA_STORAGE=sqlite uses the original entry point, aiosqlite, Python search and full local feature set. Use the existing embedding settings. SQLite with Workers AI can use a separate MODE=embed Worker, CPERSONA_EMBEDDING_MODE=http, CPERSONA_EMBEDDING_URL=https://worker.example/embed and CPERSONA_EMBEDDING_API_KEY set privately to that Worker's API_TOKEN. This endpoint handles only POST /embed with 1–32 texts. It does not provide calibration, model discovery or remote vector search. Use a fresh copy of the database when changing embedding spaces.
+- CPERSONA_STORAGE=d1 with the no-argument cpersona command runs a scoped stdio MCP server. Set CPERSONA_WORKER_URL to the HTTPS origin, CPERSONA_WORKER_TOKEN privately, and CPERSONA_USER_ID, CPERSONA_PROJECT_ID, CPERSONA_AGENT_ID and CPERSONA_CHANNEL to the four matching Worker values. Use MODE=native. The tools are store(content,msg,source), archive_episode(summary,source), recall(query,limit,mode,min_score), update(id,revision,content), delete(id,revision), associate(id,target,relation) and traverse(id). This is a reduced tool surface. Existing Python library functions, dashboard, CLI subcommands and maintenance operations remain SQLite-specific.
+- MODE=mochi exposes only POST /mochi/recall against the existing astra_knowledge table. It returns ranked identifiers, revisions, update times and match reasons. It never accepts writes to the source table. The host owns source CRUD and the final prompt. Only memories in the exact mochi-v1 user/project workspace participate. Skills and implicit cross-project access are excluded. Use a separate deployment from the native MCP store.
+
+## Bindings and isolation
+
+Use wrangler.example.toml as a template. Give each owner and scope a dedicated Worker and independent random API_TOKEN secret of at least 32 characters. Never share the token with browsers or include secrets in config files. Each request uses Bearer authentication. Native calls must match all four scope keys. There is no implicit global pool or user switching. Separate databases and indexes are recommended across trust boundaries. Text and queries are processed remotely. Pattern checks catch common credential and personal data formats but do not guarantee redaction. Do not send private data. Disable request body logging.
+
+For native or mochi, apply schema.sql to a backed-up development D1 database. Use EMBEDDING=none for lexical-only search or workers-ai with AI and a fresh 1024-dimensional cosine VECTORS binding. MODE=embed requires only AI and its dedicated secret. Remove the scheduled trigger for embed. The sample cron reconciles up to eight stale and eight missing index rows and embeds up to four documents per pass. A failed upsert remains retryable. Keep Vectorize bound until outstanding deletions have drained. Check cp_index counts by scope and state, scheduled failures and response degraded flags. A current-version join suppresses stale hits before asynchronous cleanup. Vectorize acknowledgements can precede visibility. Avoid concurrent manual synchronizations.
+
+## Port and contracts
+
+The Worker uses D1 prepared statements and batches. It cannot use aiosqlite connection locks, NumPy scans or the Python process lifecycle. The port in rank.mjs follows cpersona/memory_handlers.py and docs/behavior-contracts.md. The three arms are memory and episode FTS5 trigram results with short substring fallback, and namespace-filtered Vectorize results (cosine at least 0.6). Depth is 32 per arm. RRF uses K=60. RSF normalizes each active arm by min/max, maps equal values to one, and averages votes. The strongest result is last. Empty queries list recent rows oldest first. EPISODE_PENALTY=true opts into exponential decay at 0.01 per hour before the latest episode creation with a floor of 0.5. The fixed min_score gate uses RSF, cosine or normalized RRF. It is not the upstream adaptive gate. Matches expose signal, score, prior and quality. Associations are directed one-hop edges, queried separately.
+
+Differences include strict scope-local message and source/content deduplication, summary-only episodes, revisioned CRUD, and no cross-bucket reads. The D1 subset omits Cascade, scan-window reach, confidence calibration, autocut, profile injection, lock operations, full entity graph, reconstruct, task queues, ACL and session plugins. Keep SQLite for those workflows. No automatic fallback writes occur on Worker failure.
+
+## Offline migration
+
+Stop writers and create a consistent SQLite backup including committed WAL data. Verify ownership. Work from an offline copy of schema v21. Run from this repo with Node 24.14+.
+
+```sh
+node cloudflare/export.mjs backup.db owner-dev project-dev mochi main
+node cloudflare/export.mjs backup.db owner-dev project-dev mochi main cloudflare/import.private.sql
+```
+
+The first command prints eligible counts and skipped record IDs. The second creates a new sensitive SQL file without overwriting a file. Review privately and import only into an empty, isolated development destination after schema.sql. Compare counts, skips and representative recall results before switching clients. Duplicate keys skip rather than overwrite. Never replay after edits or deletions. Keep the source intact. Locked or suspicious records are excluded. Only exact nonempty scopes are supported. Only source.id, message ID, text, summary and timestamps are carried where available. IDs are regenerated. Profiles, links, extra metadata, embeddings, history and access controls are not migrated. For rollback, stop new writes, reconcile changes and switch back to the original SQLite configuration. Protect and dispose of private exports under your data policy.
+
+## Verification and upstream tracking
+
+```sh
+uv sync --frozen
+uv run --frozen pytest -q
+npm --prefix cloudflare ci
+npm --prefix cloudflare test
+git remote -v
+git fetch upstream --tags
+git log --oneline HEAD..upstream/master
+git diff upstream/master...HEAD -- cpersona cloudflare tests
+```
+
+Keep upstream pointed at https://github.com/Cloto-dev/CPersona.git and reserve origin for a verified owner fork. The documentation tests resolve local 2.5.x and 2.6.x or origin branches. In an upstream-only clone create local tracking references with git branch --no-track 2.5.x upstream/2.5.x and similarly for 2.6.x. Keep uv caches outside the source scan. Review upstream changes to contracts, schema, embedding protocols and retrieval on an integration branch before adopting them. Test against Miniflare first. Real service limits, cost, latency, availability and model quality require separate development-environment verification.

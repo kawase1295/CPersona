@@ -30,3 +30,11 @@ public/
 # The docs workflow installs mermaid + jsdom here with --no-save to parse the
 # diagram sources (scripts/check-mermaid.mjs). Nothing is committed from it.
 node_modules/
+
+.wrangler/
+.dev.vars*
+cloudflare/wrangler.toml
+/.uvcache/
+/.uvpython/
+
+/cloudflare/*.private.sql
