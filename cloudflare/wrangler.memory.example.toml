@@ -14,9 +14,19 @@ PROJECT_ID = "example"
 AGENT_ID = "mochi"
 CHANNEL = "main"
 RECALL_MODE = "rrf"
-EMBEDDING = "none"
+EMBEDDING = "workers-ai"
 
 [[d1_databases]]
 binding = "DB"
 database_name = "cpersona-memory"
 database_id = "<new dedicated D1 UUID>"
+
+[ai]
+binding = "AI"
+
+[[vectorize]]
+binding = "VECTORS"
+index_name = "cpersona-memory-bge-m3"
+
+[triggers]
+crons = ["*/5 * * * *"]

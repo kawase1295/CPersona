@@ -1,7 +1,7 @@
 // MIT, ClotoCore Project. Worker port of cpersona/memory_handlers.py:
 // _recall_rrf, _minmax_norm, _recall_rsf, _episode_boundary_factor.
 // Each arm is strongest first. Only the final response is reversed.
-export function fuse(arms, mode, boundary, limit, threshold) {
+export function combine(arms, mode, boundary) {
   const rows = new Map()
   const active = arms.filter((a) => a.length)
   for (const arm of active) {
@@ -26,6 +26,10 @@ export function fuse(arms, mode, boundary, limit, threshold) {
     r.quality = mode === 'rsf' ? r.score : r.semantic || Math.min(1, (r.score * 61) / active.length)
   }
   return [...rows.values()]
+}
+
+export function fuse(arms, mode, boundary, limit, threshold) {
+  return combine(arms, mode, boundary)
     .filter((r) => r.quality >= threshold)
     .sort((a, b) => b.score - a.score || b.updated - a.updated || String(a.id).localeCompare(String(b.id)))
     .slice(0, limit)

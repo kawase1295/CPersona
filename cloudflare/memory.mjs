@@ -3,7 +3,10 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { z } from 'zod'
-import { context, fold, recall, secret } from './worker.mjs'
+import { context, fold, secret, vectors } from './worker.mjs'
+import { bestStart } from './blocks.mjs'
+import { reconstruct } from './memory-recall.mjs'
+import { syncMemory } from './memory-vectors.mjs'
 
 const key = z
   .string()
@@ -111,10 +114,19 @@ async function write(env, c, op, { entry, id = entry?.id, expected }) {
   return prior ? ok({ entry: decode(prior), duplicate: true }) : conflict
 }
 
-function createServer(env) {
+export function createServer(env, ctx) {
   const c = context(env, true)
   const { stmt, scope } = c
   const server = new McpServer({ name: 'cpersona-cloudflare', version: '1.0.0' })
+  async function mutate(op, args) {
+    const receipt = await write(env, c, op, args)
+    if (receipt.status === 'ok' && !receipt.duplicate && vectors(env)) {
+      // Search remains available through the transactional FTS index while
+      // Vectorize catches up. Cron retries unfinished deliveries.
+      ctx.waitUntil(syncMemory(env).catch(() => {}))
+    }
+    return receipt
+  }
   function register(name, description, fields, handler) {
     server.registerTool(name, { description, inputSchema: z.strictObject(fields) }, async (args) => {
       try {
@@ -130,16 +142,16 @@ function createServer(env) {
     })
   }
   register('store', 'Save a new memory with a stable caller ID.', { entry: document }, (args) =>
-    write(env, c, 'store', args),
+    mutate('store', args),
   )
   register(
     'update_memory',
     'Edit the selected revision.',
     { entry: document, expected: revision },
-    (args) => write(env, c, 'update_memory', args),
+    (args) => mutate('update_memory', args),
   )
   register('delete_memory', 'Remove the selected revision.', { id: key, expected: revision }, (args) =>
-    write(env, c, 'delete_memory', args),
+    mutate('delete_memory', args),
   )
   register('get_contents', 'Read one memory by its stable ID.', { id: key }, async ({ id }) => {
     const row = await stmt('SELECT content FROM cp_records WHERE scope=? AND msg=?', scope, id).first()
@@ -166,15 +178,15 @@ function createServer(env) {
   )
   register(
     'reconstruct',
-    'Search saved memories by keyword. Return the strongest matches first.',
+    'Search saved memories by meaning and keyword. Return the strongest matches first.',
     { query: z.string().trim().min(1).max(500) },
     async ({ query }) => {
-      const response = await recall(env, c, { query, limit: 8 })
-      if (!response.ok) return invalid
-      const { messages } = await response.json()
-      // The port ranks strongest last. Recheck versions in case of an edit between reads.
-      const hits = messages.reverse()
-      if (!hits.length) return ok({ entries: [] })
+      if (secret(query)) return invalid
+      const { hits, parts, semantic, pending } = await reconstruct(env, c, query)
+      if (pending && vectors(env)) ctx.waitUntil(syncMemory(env).catch(() => {}))
+      const status = { semantic, degraded: !semantic, pending }
+      if (!hits.length) return ok({ ...status, entries: [], matches: [] })
+      // Recheck versions in case of an edit between reads.
       const rows = await env.DB.batch(
         hits.map((hit) =>
           stmt(
@@ -185,7 +197,23 @@ function createServer(env) {
           ),
         ),
       )
-      return ok({ entries: rows.flatMap((row) => row.results.map(decode)) })
+      const entries = [],
+        matches = []
+      for (const [i, row] of rows.entries()) {
+        if (!row.results.length) continue
+        const entry = decode(row.results[0])
+        const hit = hits[i]
+        entries.push(entry)
+        matches.push({
+          id: entry.id,
+          lexical: !!hit.lexical,
+          blockSimilarity: hit.best ?? 0,
+          admission: hit.admission ?? 'ranked',
+          similarity: hit.semantic ?? 0,
+          start: bestStart(entry.body, query, parts?.get(hit.token)),
+        })
+      }
+      return ok({ entries, matches, ...status })
     },
   )
   return server
@@ -195,7 +223,10 @@ const headers = { 'Cache-Control': 'private, no-store' }
 const reject = (status) => new Response(null, { status, headers })
 const encoder = new TextEncoder()
 export default {
-  async fetch(request, env) {
+  async scheduled(_event, env) {
+    await syncMemory(env)
+  },
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
     if (url.pathname !== '/mcp' || url.search) return reject(404)
     if (request.method !== 'POST')
@@ -207,7 +238,7 @@ export default {
     if (got.length !== expected.length || !crypto.subtle.timingSafeEqual(got, expected)) return reject(401)
     if (request.headers.get('X-CPersona-Project') !== encodeURIComponent(env.PROJECT_ID)) return reject(403)
     try {
-      const server = createServer(env)
+      const server = createServer(env, ctx)
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,

@@ -14,6 +14,7 @@ npm test
 npm run build
 cp wrangler.memory.example.toml wrangler.toml
 wrangler d1 create cpersona-memory
+wrangler vectorize create cpersona-memory-bge-m3 --dimensions=1024 --metric=cosine
 # Set the returned database_id, choose the name and set the four scope values.
 wrangler d1 execute cpersona-memory --remote --file=schema.sql
 wrangler deploy
@@ -25,11 +26,23 @@ Use a separate random secret of at least 32 characters. Until it exists, the end
 - `store({entry})` saves a stable ID or returns the existing receipt with `duplicate: true`. Compare the receipt to the intended entry.
 - `update_memory({entry,expected})` and `delete_memory({id,expected})` compare the current revision in D1. An edit advances it by one. Each write commits record and lexical index changes in one batch.
 - `get_contents({id})` returns the current entry or null. `list_memories({pinned,after})` returns up to 16 entries and a numeric cursor `next` or null. Both arguments are optional.
-- `reconstruct({query})` returns up to eight matches, strongest first, using CPersona ranking with FTS5 trigrams and substring matching for short terms. No embedding provider or scheduled index job is used.
+- `reconstruct({query})` returns up to eight matches, strongest first, combining full text, record vectors and passages. `matches` aligns with `entries` by ID and order. Each item includes its admission path, a UTF-16 body offset for the excerpt, and retrieval signals. `semantic` indicates that vector retrieval ran, not that every entry matched by meaning. `degraded` indicates lexical-only operation. `pending` reports unsubmitted embeddings.
 
 Entries contain `id`, `kind: "memory"`, `title`, `body`, `pinned`, `revision`, `updatedAt` (Unix milliseconds) and `source` (human or astra). Tool receipts are JSON text with a status and the requested entry or entries. Rejected writes, conflicts and unavailable storage produce MCP tool errors. Text and queries go to Cloudflare. The credential and contact pattern filter is a precaution and cannot guarantee redaction.
 
-This entry point implements mochi's memory operations. Use mochi's verified migration command to import its documents. The native SQL exporter below targets a different record format. The Python dashboard, episode archive, graph, vectors and administrative APIs are outside this deployment.
+This entry point implements mochi's memory operations. Use mochi's verified migration command to import its documents. The native SQL exporter below targets a different record format. The Python dashboard, episode archive, graph and administrative APIs are outside this deployment.
+
+### Hybrid retrieval and upgrades
+
+Apply `schema.sql` again to the existing memory D1 before upgrading. It adds an idempotent delivery table and index. Create a fresh 1024-dimensional cosine index for this deployment and follow `wrangler.memory.example.toml` for the AI, Vectorize and scheduled bindings. Preserve the existing scope values and API secret. An existing lexical index is eligible for backfill automatically. For a fresh lexical-only deployment use `EMBEDDING = "none"` and omit the AI, Vectorize and cron bindings. Keep the original bindings until any outstanding deletions are complete. A model or index change needs a fresh backfill.
+
+Workers AI embeds the query once with `@cf/baai/bge-m3`. The record and its body blocks have separate Vectorize namespaces. Vectors carry opaque version and part IDs, with no attached text or metadata. D1 owns the documents and versions. Updating or deleting a record immediately invalidates the old token for retrieval. Background delivery records how many vector IDs belong to a token before sending them. After a write, or every five minutes, a worker claims up to four records or retired versions with a two-minute lease. Stable IDs allow retries. The `ready` state means that Vectorize acknowledged submission. Changes can take longer to appear in queries. Check `cp_index.state`, `cp_memory_vectors.retry_at`, scheduled errors and index mutation progress. A search falls back to D1 on AI or Vectorize failure.
+
+The hosted mode follows the uncalibrated memory path in this fork's Python source.
+
+- `memory-recall.mjs` follows `memory_handlers.py` for CJK trigram phrases, identifier handling, RRF with K=60, optional RSF and the pool-size quality gate. It uses a retrieval depth of 20, independent of mochi's final eight-result cap. Following `reconstruct.py` Lite, up to two additional block candidates and one keyword candidate are considered after the main ranking. Treat these supplementary candidates as leads and check relevance against the text.
+- `blocks.mjs` ports the block boundaries from `blocks.py` without node bounds. It respects brackets and fences, caps each block at 739 code points and folds blank spans. The best returned block per document contributes a single candidate. As in `reconstruct.py`, shared trigram and cosine ranks select an excerpt with ties broken by block order.
+- The server uses the mochi document contract, title plus body for the parent input and the body for block offsets. To fit the inference window the parent is limited to an 8000-byte UTF-8 prefix. All body blocks remain eligible. Vectorize retrieves up to 100 block neighbors by cosine, replacing the Python binary scan and int8 rerank. The service does not run per-agent calibration, graph clustering or the Python quote-budget pipeline. The mochi client handles prompt budgeting.
 
 ## Other runtimes
 

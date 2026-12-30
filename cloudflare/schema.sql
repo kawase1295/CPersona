@@ -17,3 +17,11 @@ CREATE TABLE IF NOT EXISTS cp_index (
  UNIQUE(scope,id,revision,updated)
 );
 CREATE VIRTUAL TABLE IF NOT EXISTS cp_fts USING fts5(token UNINDEXED, content, tokenize='trigram');
+
+-- Only opaque IDs and delivery state. Keep the part count until a
+-- retired version's vectors have been deleted, even after a Worker restart.
+CREATE TABLE IF NOT EXISTS cp_memory_vectors (
+ token TEXT PRIMARY KEY, scope TEXT NOT NULL, parts INTEGER NOT NULL DEFAULT 0,
+ retry_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS cp_memory_retry ON cp_memory_vectors(scope,retry_at);

@@ -20,7 +20,7 @@ export function context(env, memory = false) {
   const workspace = JSON.stringify(['mochi-v1', USER_ID, PROJECT_ID])
   const scope = JSON.stringify([MODE, USER_ID, PROJECT_ID, AGENT_ID, CHANNEL])
   const docs = memory
-    ? "SELECT CAST(id AS TEXT) id, revision, updated, created, kind, json_extract(content,'$.title')||char(10)||json_extract(content,'$.body') content,source FROM cp_records WHERE scope=? AND kind='mem'"
+    ? "SELECT CAST(id AS TEXT) id, revision, updated, created, kind, json_extract(content,'$.body') body, json_extract(content,'$.title')||char(10)||json_extract(content,'$.body') content,source FROM cp_records WHERE scope=? AND kind='mem'"
     : mochi
       ? "SELECT id,revision,updatedAt updated,'mem' kind,title||char(10)||body content,source FROM astra_knowledge WHERE workspace=? AND kind='memory'"
       : 'SELECT CAST(id AS TEXT) id,revision,updated,created,kind,content,source FROM cp_records WHERE scope=?'
@@ -30,16 +30,24 @@ export function context(env, memory = false) {
   const join = 'i.scope=? AND d.id=i.id AND d.revision=i.revision AND d.updated=i.updated'
   return { mochi, scope, workspace, stmt, read, join }
 }
-async function namespace(scope) {
+export async function namespace(scope) {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(scope))
   return [...new Uint8Array(hash)].map((x) => x.toString(16).padStart(2, '0')).join('')
 }
-async function embed(env, text) {
-  const { data } = await env.AI.run('@cf/baai/bge-m3', { text: [text] })
-  if (data[0]?.length !== 1024 || !data[0].every(Number.isFinite)) throw Error('Embedding unavailable')
-  return data[0]
+export async function embeddings(env, text) {
+  const { data } = await env.AI.run('@cf/baai/bge-m3', { text })
+  if (
+    !Array.isArray(data) ||
+    data.length !== text.length ||
+    !data.every((v) => v?.length === 1024 && v.every(Number.isFinite))
+  )
+    throw Error('Embedding unavailable')
+  return data
 }
-const vectors = (env) => env.EMBEDDING === 'workers-ai' && env.AI && env.VECTORS
+async function embed(env, text) {
+  return (await embeddings(env, [text]))[0]
+}
+export const vectors = (env) => env.EMBEDDING === 'workers-ai' && env.AI && env.VECTORS
 export async function sync(env) {
   const { scope, stmt, read, join } = context(env)
   const stale = await read(
