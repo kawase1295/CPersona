@@ -1,5 +1,7 @@
 # CPersona on Cloudflare
 
+For a Linux host with limited disk space, see [CPersona in RAM with R2 and Workers AI](RAM.md). This runs the full Python service on the host. The rest of this page describes the alternative Cloudflare Containers deployment. Run only one writer against a given bucket.
+
 This folder deploys the [upstream Python server](../cpersona/server.py) as a private
 Streamable HTTP MCP service. The repository's Dockerfile builds the wheel. The
 Cloudflare image adds the storage adapter and BGE-M3 tokenizer. All tool schemas,

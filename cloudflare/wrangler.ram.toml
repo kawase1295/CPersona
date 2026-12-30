@@ -1,0 +1,15 @@
+name = "cpersona-storage"
+main = "ram-worker.mjs"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[r2_buckets]]
+binding = "STATE"
+bucket_name = "cpersona-native"
+
+[ai]
+binding = "AI"

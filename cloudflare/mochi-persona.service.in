@@ -1,0 +1,32 @@
+[Unit]
+Description=CPersona for mochi (private RAM storage with R2 checkpoints)
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=@HOME@ /opt/mochi-persona
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=/opt/mochi-persona
+EnvironmentFile=@HOME@/.config/astra-console/cpersona-ram.env
+Environment=CPERSONA_HTTP_PORT=8402 TOKENIZERS_PARALLELISM=false OPENBLAS_NUM_THREADS=1 HOME=/tmp
+ExecStart=/opt/mochi-persona/venv/bin/python -B /opt/mochi-persona/ram.py
+TemporaryFileSystem=/data:rw,nosuid,nodev,noexec,noswap,size=2G,mode=0700,uid=@UID@
+TemporaryFileSystem=/tmp:rw,nosuid,nodev,noexec,noswap,size=3G,mode=0700,uid=@UID@
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+UMask=0077
+LimitCORE=0
+MemoryMax=6G
+MemorySwapMax=0
+Restart=always
+RestartSec=10
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

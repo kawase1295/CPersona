@@ -32,10 +32,11 @@ PAUSES = ".session-pauses.json"
 class WorkersAI(EmbeddingClient):
     """Give CPersona's native overflow tree the same window we send to Workers AI."""
 
-    def __init__(self, tokenizer):
+    def __init__(self, tokenizer, token=""):
         super().__init__(
             mode="http",
             http_url=config.EMBEDDING_URL,
+            api_key=token,
             model=config.EMBEDDING_MODEL,
             expected_dimension=1024,
             timeout=config.embedding_timeout_secs(),
@@ -97,10 +98,17 @@ async def transfer(scope, receive, send):
 
 
 class Store:
-    def __init__(self, db, origin=ORIGIN):
+    def __init__(self, db, origin=ORIGIN, *, token="", allow_empty=True):
         self.db = Path(db)
         self.root = self.db.parent
-        self.client = httpx.Client(base_url=origin, timeout=60, trust_env=False, verify=ssl.create_default_context())
+        self.allow_empty = allow_empty
+        self.client = httpx.Client(
+            base_url=origin,
+            timeout=60,
+            headers={"authorization": "Bearer " + token} if token else {},
+            trust_env=False,
+            verify=ssl.create_default_context(),
+        )
         self.lock = asyncio.Lock()
         self.healthy = True
         self.digest = None
@@ -114,8 +122,8 @@ class Store:
         self.etag = response.headers["etag"]
         manifest = response.json()
         if manifest == {"version": 1, "empty": True}:
-            if self.db.exists():
-                raise RuntimeError("Refusing to initialize over existing state")
+            if not self.allow_empty or self.db.exists():
+                raise RuntimeError("Refusing to initialize from an empty checkpoint")
         else:
             if manifest["version"] != 1 or not manifest["parts"]:
                 raise ValueError("Invalid store manifest")
@@ -228,6 +236,10 @@ class Store:
         async def persist(scope, receive, send):
             if scope["type"] != "http":
                 return await app(scope, receive, send)
+            # Stateless clients also probe GET for a permanent notification
+            # stream. It can never finish under the checkpoint lock.
+            if scope["path"] in ("/mcp", "/mcp/") and scope["method"] not in ("POST", "OPTIONS"):
+                return await Response(status_code=405, headers={"allow": "POST, OPTIONS"})(scope, receive, send)
             # Stateless MCP uses finite POST responses, including event-stream.
             # Retain them until the conditional R2 manifest swap has succeeded.
             async with self.lock:
@@ -270,12 +282,15 @@ async def main():
         bundle.write(Path(ssl.get_default_verify_paths().cafile).read_bytes())
         bundle.write(b"\n" + ca.read_bytes())
         os.environ["SSL_CERT_FILE"] = bundle.name
-    store = Store(config.DB_PATH)
+    await serve(Store(config.DB_PATH), WorkersAI(tokenizer))
+
+
+async def serve(store, embeddings):
     try:
         await asyncio.to_thread(store.restore)
         task = asyncio.create_task(store.background())
         try:
-            await server.main(http_wrapper=store.wrap, embedding_client=WorkersAI(tokenizer))
+            await server.main(http_wrapper=store.wrap, embedding_client=embeddings)
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)

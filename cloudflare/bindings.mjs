@@ -1,5 +1,4 @@
-// Only ContainerProxy can call these handlers. They are never HTTP routes
-// of the public Worker. The container does not hold a Cloudflare API key.
+// Shared by the local service gateway and the optional ContainerProxy backend.
 export const model = '@cf/baai/bge-m3'
 
 export async function embed(request, { AI }) {
